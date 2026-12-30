@@ -1,0 +1,7 @@
+build/
+components/lvgl
+sdkconfig
+sdkconfig.old
+tests/out/
+tests/obj/
+tests/run_*
