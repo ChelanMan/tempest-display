@@ -95,9 +95,9 @@ static void scan_nets(void)
 static esp_err_t send_page(httpd_req_t *r, const char *err)
 {
     static const char *M[] = {"<!--ERR-->", "<!--NETS-->", "<!--TOKPH-->"};
-    char e[200];
-    snprintf(e, sizeof e, "<p class=\"err\">%s</p>", err);
-    const char *v[] = {err ? e : "", nets, cfg.token[0] ? "Saved. Leave blank to keep it" : ""}, *p = page_start;
+    char e[200] = "";
+    if (err) snprintf(e, sizeof e, "<p class=\"err\">%s</p>", err);
+    const char *v[] = {e, nets, cfg.token[0] ? "Saved. Leave blank to keep it" : ""}, *p = page_start;
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     for (int i = 0; i < 3; i++) {
