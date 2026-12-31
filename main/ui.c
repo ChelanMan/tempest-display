@@ -531,7 +531,7 @@ static void pick_cb(lv_event_t *e)
 static void build_match(void)
 {
     lv_obj_t *s = s_match = screen(C_BG);
-    txt(s, &b600_40, C_WHITE, 30, 74, "Tap the closest match to the mockup");
+    txt(s, &b600_40, C_WHITE, 30, 74, "Tap the colors that look best");
     nav(s, "Done", 861, 133, &s_set);
     static const char *T[] = {"Amber", "White", "Tiles"}, *D[] = {"Orange-gold", "Like paper", "Dark slate"};
     for (int r = 0; r < 3; r++) {

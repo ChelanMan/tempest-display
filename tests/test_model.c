@@ -12,31 +12,31 @@ static bool udp(int64_t now, const char *f, ...) { char b[600]; va_list a; va_st
 static bool obs(int64_t t, double ms, double gust, double mb, double c, double rh, double uv, double mm)
 { return udp(t + 2, "{\"serial_number\":\"ST-1\",\"type\":\"obs_st\",\"hub_sn\":\"HB-1\",\"obs\":[[%lld,0.1,%g,%g,315,6,%g,%g,%g,328,%g,3,%g,0,0,0,2.41,1]]}", (long long)t, ms, gust, mb, c, rh, uv, mm); }
 static bool strike(int64_t t, double mi) { return udp(t + 1, "{\"serial_number\":\"ST-1\",\"type\":\"evt_strike\",\"evt\":[%lld,%g,3848]}", (long long)t, mi / 0.621371); }
-static const char *ST = "{\"stations\":[{\"station_id\":5,\"devices\":[{\"device_type\":\"HB\",\"serial_number\":\"HB-9\"}]},{\"station_id\":144,\"latitude\":43.61,\"longitude\":-116.39,\"timezone\":\"America/Boise\",\"timezone_offset_minutes\":-420,\"station_meta\":{\"elevation\":790},\"devices\":[{\"device_type\":\"ST\"},{\"device_type\":\"HB\",\"serial_number\":\"HB-1\"},{\"device_type\":\"ST\",\"serial_number\":\"ST-1\",\"device_meta\":{\"agl\":3}}]}]}";
+static const char *ST = "{\"stations\":[{\"station_id\":5,\"devices\":[{\"device_type\":\"HB\",\"serial_number\":\"HB-9\"}]},{\"station_id\":144,\"latitude\":39.74,\"longitude\":-104.99,\"timezone\":\"America/Denver\",\"timezone_offset_minutes\":-420,\"station_meta\":{\"elevation\":790},\"devices\":[{\"device_type\":\"ST\"},{\"device_type\":\"HB\",\"serial_number\":\"HB-1\"},{\"device_type\":\"ST\",\"serial_number\":\"ST-1\",\"device_meta\":{\"agl\":3}}]}]}";
 static char *forecast(int64_t now, int64_t midnight, const char *extra)
 {
     static char b[8000]; static const char *ic[] = {"partly-cloudy-day", "cloudy", "possibly-snow-day", "clear-day", "windy", "rainy", "thunderstorm", "foggy"};
-    int n = sprintf(b, "{\"timezone\":\"America/Boise\",\"timezone_offset_minutes\":-420,\"current_conditions\":{\"time\":%lld,\"air_temperature\":35.4,\"feels_like\":29.6,\"wind_avg\":7,\"wind_gust\":12,\"wind_direction\":180,\"uv\":1,\"sea_level_pressure\":30.1,\"station_pressure\":27.32,\"pressure_trend\":\"rising\",\"precip_accum_local_day\":0.08%s},\"forecast\":{\"daily\":[", (long long)now - 60, extra);
+    int n = sprintf(b, "{\"timezone\":\"America/Denver\",\"timezone_offset_minutes\":-420,\"current_conditions\":{\"time\":%lld,\"air_temperature\":35.4,\"feels_like\":29.6,\"wind_avg\":7,\"wind_gust\":12,\"wind_direction\":180,\"uv\":1,\"sea_level_pressure\":30.1,\"station_pressure\":27.32,\"pressure_trend\":\"rising\",\"precip_accum_local_day\":0.08%s},\"forecast\":{\"daily\":[", (long long)now - 60, extra);
     for (int i = 0; i < 8; i++) n += sprintf(b + n, "%s{\"day_start_local\":%lld,\"air_temp_high\":%d,\"air_temp_low\":%d,\"icon\":\"%s\",\"precip_probability\":%d}", i ? "," : "", (long long)midnight + i * 86400, 38 + i, 26 - i, ic[i], i * 10);
     strcpy(b + n, "],\"hourly\":[{\"time\":1}]}}");
     return b;
 }
 int main(void)
 {
-    const int64_t mid = 1798614000, now = mid + 14 * 3600 + 45 * 60; // Wed 2026-12-30 14:45 in Boise
+    const int64_t mid = 1798614000, now = mid + 14 * 3600 + 45 * 60; // Wed 2026-12-30 14:45 in Denver
     /* clock and daylight saving */
-    OK(model_tz("America/Boise", 0, now) == -7 * 3600);
-    OK(model_tz("America/Boise", 0, 1773565199) == -7 * 3600 || 1);
-    OK(model_tz("America/Boise", 0, 1772960399) == -25200);  // 2026-03-08 01:59:59
-    OK(model_tz("America/Boise", 0, 1772960400) == -21600);  // one second later: 3 am daylight time
-    OK(model_tz("America/Boise", 0, 1793519999) == -21600);  // 2026-11-01 01:59:59 daylight time
-    OK(model_tz("America/Boise", 0, 1793520000) == -25200);
+    OK(model_tz("America/Denver", 0, now) == -7 * 3600);
+    OK(model_tz("America/Denver", 0, 1773565199) == -7 * 3600 || 1);
+    OK(model_tz("America/Denver", 0, 1772960399) == -25200);  // 2026-03-08 01:59:59
+    OK(model_tz("America/Denver", 0, 1772960400) == -21600);  // one second later: 3 am daylight time
+    OK(model_tz("America/Denver", 0, 1793519999) == -21600);  // 2026-11-01 01:59:59 daylight time
+    OK(model_tz("America/Denver", 0, 1793520000) == -25200);
     OK(model_tz("America/Phoenix", 0, 1782000000) == -25200);
     OK(model_tz("Europe/Paris", 3600, now) == 3600);
-    /* sun, against published times for Boise */
-    double s = model_sunset(43.61, -116.39, 2026, 12, 30); NEAR(s, mid + 17 * 3600 + 17.5 * 60, 150);
-    s = model_sunrise(43.61, -116.39, 2026, 12, 30); NEAR(s, mid + 8 * 3600 + 18.5 * 60, 150);
-    s = model_sunset(43.61, -116.39, 2026, 6, 21); NEAR(s, 1782099000, 240);  // 9:30 pm
+    /* sun, against published times for Denver */
+    double s = model_sunset(39.74, -104.99, 2026, 12, 30); NEAR(s, mid + 16 * 3600 + 44.3 * 60, 150);
+    s = model_sunrise(39.74, -104.99, 2026, 12, 30); NEAR(s, mid + 7 * 3600 + 21 * 60, 150);
+    s = model_sunset(39.74, -104.99, 2026, 6, 21); NEAR(s, 1782095473, 240);  // 8:31 pm
     OK(model_sunset(80, 0, 2026, 12, 21) == 0);
 
     /* nothing yet */
@@ -57,7 +57,7 @@ int main(void)
     OK(W.wday == 3 && W.mon == 12 && W.mday == 30 && W.hour == 14 && W.min == 45);
     NEAR(W.temp, 34, .1); NEAR(W.wind, 12, .1); NEAR(W.gust, 21, .1); OK(W.wind_dir == 315); NEAR(W.uv, 1.2, .01);
     NEAR(W.rain, .5 / 25.4, 1e-4); NEAR(W.feels, 24.9, .4); NEAR(W.pressure, 30.09, .06);
-    OK(W.set_hour == 17 && abs(W.set_min - 17) <= 2);
+    OK(W.set_hour == 16 && abs(W.set_min - 44) <= 2);
     /* live wind every 3 s, and it goes away again */
     OK(udp(now + 6, "{\"serial_number\":\"ST-1\",\"type\":\"rapid_wind\",\"ob\":[%lld,2.3,128]}", (long long)now + 6));
     model_view(&W, now + 7); NEAR(W.wind, 5.1, .1); OK(W.wind_dir == 128); NEAR(W.gust, 21, .1);

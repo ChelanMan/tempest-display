@@ -29,7 +29,7 @@ ui_net_t c=n;c.mode=NET_CONNECTING;c.fc=FC_WAIT;c.hub_age=c.fc_age=-1;ui_net(&c)
 ui_net(&n);w=SAMPLES[0];ui_update(&w);shot("05_main");tap(730,57);shot("06_forecast");tap(930,57);tap(915,57);shot("07_tonight");tap(930,57);
 tap(120,60);shot("08_settings");px=690;py=175;dn=1;run(80);px=500;run(80);dn=0;run(80);OK(br>40&&br<50&&sv.bright==br);tap(700,300);OK(setup==1);
 tap(250,300);shot("09_match");tap(930,330);OK(sv.white==4);tap(930,170);OK(sv.amber==4&&sv.white==4);tap(320,480);OK(sv.tile==0);shot("10_match2");
-for(int k=0;k<40;k++)tap(320+151*(k%5),180+157*(k%3));tap(620,180);tap(620,330);tap(770,480);OK(sv.amber==2&&sv.white==2&&sv.tile==3);tap(930,57);tap(930,57);shot("11_back");
+for(int k=0;k<40;k++)tap(320+151*(k%5),180+157*(k%3));tap(620,180);tap(620,330);tap(620,480);OK(sv.amber==2&&sv.white==2&&sv.tile==2);tap(930,57);tap(930,57);shot("11_back");
 ui_lightning(19,0,1);shot("12_lightning");ui_lightning(17,1,1);tap(890,512);OK(oks==1);shot("13_after_ok");ui_lightning(5,3,1);run(50);ui_lightning(5,30,0);shot("14_cleared");
 w=SAMPLES[1];ui_update(&w);shot("15_hot");w=SAMPLES[2];ui_update(&w);shot("16_cold");
 w=SAMPLES[0];w.stale_min=14;w.has_night=0;w.fc_stale_h=7;ui_update(&w);n.hub_age=850;n.fc=FC_NO_INTERNET;ui_net(&n);shot("17_stale");tap(730,57);shot("18_fc_stale");tap(930,57);tap(915,57);shot("19_night_none");tap(930,57);

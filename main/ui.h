@@ -2,7 +2,7 @@
 #include "wx.h"
 
 typedef struct { int bright, amber, white, tile; } ui_prefs_t;   // percent; the three color choices, 0..4
-#define UI_PREFS_DEFAULT {80, 2, 2, 3}
+#define UI_PREFS_DEFAULT {80, 2, 2, 2}
 
 typedef enum { NET_SETUP, NET_CONNECTING, NET_ONLINE, NET_OFFLINE } net_mode_t;
 typedef enum { FC_WAIT, FC_OK, FC_NO_INTERNET, FC_BAD_TOKEN, FC_NO_TOKEN, FC_NO_STATION, FC_ERROR } fc_state_t;
