@@ -1,13 +1,16 @@
 // Tempest weather display for the Waveshare ESP32-S3-Touch-LCD-7B (1024x600).
 // Pins and panel timings follow Waveshare's published examples for this board.
 #include <string.h>
+#include "dim.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_psram.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -51,7 +54,9 @@ static void exp_pin(int pin, int on)
     exp_write(0x03, exp_out);
 }
 
-void hal_brightness(int pct)
+static uint32_t tick_ms(void) { return esp_timer_get_time() / 1000; }
+static int64_t touched_at = -DIM_TOUCH_MS;
+static void set_backlight(int pct)
 {
     if (pct < 5) pct = 5;
     if (pct > 100) pct = 100;
@@ -118,6 +123,7 @@ static void touch_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
     data->point.x = LV_CLAMP(0, x, W - 1);
     data->point.y = LV_CLAMP(0, y, H - 1);
+    if (down) touched_at = tick_ms();
     data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -142,7 +148,6 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lv_display_flush_ready(d);
 }
 
-static uint32_t tick_ms(void) { return esp_timer_get_time() / 1000; }
 
 static void display_start(void)
 {
@@ -179,7 +184,25 @@ static void display_start(void)
 }
 
 /* ---------- what the screens need from the rest ---------- */
-void hal_save(const ui_prefs_t *p) { store_prefs(p); }
+static ui_prefs_t prefs = UI_PREFS_DEFAULT;
+static int64_t preview_until;
+static int level = 80;
+static RTC_NOINIT_ATTR uint32_t kept_magic, kept_level; // survives a restart, so an update at 2 a.m. doesn't light up the room
+#define KEPT 0x7E3957A1
+
+void hal_save(const ui_prefs_t *p) { prefs = *p; store_prefs(p); net_updates(p->update); }
+void hal_preview(int percent) { preview_until = tick_ms() + 2000; set_backlight(level = percent); }
+void hal_scan(void) { net_scan(); }
+void hal_join(const char *ssid, const char *pass) { net_join(ssid, pass); }
+void hal_station(int32_t id) { net_station(id); }
+static void dim(float night, bool alert)
+{
+    if (tick_ms() < preview_until || (night < 0 && !alert)) return; // night unknown yet: leave it as it is
+    int want = dim_step(level, dim_target(&prefs, night, alert, tick_ms() - touched_at < DIM_TOUCH_MS));
+    if (want != level) set_backlight(want);
+    kept_level = level = want;
+    kept_magic = KEPT;
+}
 void hal_setup(bool on) { net_setup(on); }
 void hal_alert_ok(void) { net_alert_ok(); }
 
@@ -191,6 +214,7 @@ static void poll_cb(lv_timer_t *t)
     if (!net_poll(&v)) return; // busy: next time
     ui_net(&v.net);
     ui_update(&v.wx);
+    dim(v.night, v.alert == ALERT_OPEN);
     if (v.alert == ALERT_OPEN) {
         int m = v.strike_mi * 10;
         if (!open || m != mi || v.strike_min != min || ++n % 8 == 0) ui_lightning(v.strike_mi, v.strike_min, open = true); // redrawing it constantly would be slow
@@ -202,14 +226,16 @@ static void poll_cb(lv_timer_t *t)
 static void lvgl_task(void *arg)
 {
     display_start();
-    ui_prefs_t p = UI_PREFS_DEFAULT;
-    store_load_prefs(&p);
-    ui_init(&p, "v" PROJECT_VERSION " \u00b7 " GIT_COMMIT);
+    store_load_prefs(&prefs);
+    level = LV_CLAMP(5, prefs.bright, 100);
+    if (esp_reset_reason() == ESP_RST_SW && kept_magic == KEPT && kept_level >= 5 && kept_level <= 100) level = kept_level;
+    ui_init(&prefs, "v" PROJECT_VERSION " \u00b7 " GIT_COMMIT);
     lv_refr_now(NULL);
-    hal_brightness(p.bright);
+    set_backlight(level);
     exp_pin(2, 1); // backlight on, now that there is a picture
     ESP_LOGI(TAG, "Ready");
     lv_timer_create(poll_cb, 250, NULL);
+    net_updates(prefs.update);
     net_start();
     uint32_t last = 0;
     while (1) {

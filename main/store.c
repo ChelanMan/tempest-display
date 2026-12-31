@@ -29,7 +29,15 @@ static bool save(const char *k, const void *v, size_t n)
     if (e != ESP_OK) ESP_LOGE(TAG, "Couldn't save %s: %s", k, esp_err_to_name(e));
     return e == ESP_OK;
 }
-void store_load_prefs(ui_prefs_t *p) { ui_prefs_t t; if (load("prefs", &t, sizeof t)) *p = t; }
+// Preferences grow at the end from version to version. An older or newer set still loads: what's missing keeps its default.
+void store_load_prefs(ui_prefs_t *p)
+{
+    uint8_t b[256];
+    size_t n = sizeof b;
+    if (h && nvs_get_blob(h, "prefs", b, &n) == ESP_OK) memcpy(p, b, n < sizeof *p ? n : sizeof *p);
+}
+bool store_load_upd(store_upd_t *u) { bool ok = load("update", u, sizeof *u); u->version[15] = 0; return ok; }
+void store_upd(const store_upd_t *u) { save("update", u, sizeof *u); }
 void store_prefs(const ui_prefs_t *p) { save("prefs", p, sizeof *p); }
 bool store_load_cfg(store_cfg_t *c)
 {

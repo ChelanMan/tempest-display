@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "store.h"
+#include "update.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
@@ -29,7 +30,9 @@ static const char *TAG = "net";
 static SemaphoreHandle_t lock;    // guards the weather model and st
 static store_cfg_t cfg, trial;    // saved details; details just entered on the phone
 static ui_net_t st;
-static volatile bool got_ip, want_setup, want_cancel, form_saved;
+static volatile bool got_ip, want_setup, want_cancel, form_saved, want_scan, want_join, want_station, updates_on, alert_open;
+static volatile uint32_t polls;   // the screens are alive
+static store_cfg_t panel;         // a network chosen on the panel
 static volatile int last_reason, why; // the newest failure, and the newest one worth telling about
 static int64_t up_ms(void) { return esp_timer_get_time() / 1000; }
 #define WITH_LOCK(x) do { xSemaphoreTake(lock, portMAX_DELAY); x; xSemaphoreGive(lock); } while (0)
@@ -74,20 +77,35 @@ static volatile bool dns_run;
 static char nets[4096];           // the <option> list
 extern const char page_start[] asm("_binary_portal_html_start");
 
-static void scan_nets(void)
+static int scan(void)             // fills st.ap, strongest first; returns how many
 {
-    static wifi_ap_record_t ap[24];
-    uint16_t n = 24;
+    static wifi_ap_record_t ap[32];
+    uint16_t n = 32;
+    int k = 0;
+    if (esp_wifi_scan_start(NULL, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, ap) != ESP_OK) return 0;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    memset(st.ap, 0, sizeof st.ap);
+    for (int i = 0; i < n && k < (int)(sizeof st.ap / sizeof *st.ap); i++) {
+        bool skip = !ap[i].ssid[0]; // hidden, or another access point of a network already listed
+        for (int j = 0; j < k && !skip; j++) skip = !strcmp(st.ap[j].ssid, (char *)ap[i].ssid);
+        if (skip) continue;
+        snprintf(st.ap[k].ssid, sizeof st.ap[k].ssid, "%s", (char *)ap[i].ssid);
+        st.ap[k].rssi = ap[i].rssi;
+        st.ap[k++].open = ap[i].authmode == WIFI_AUTH_OPEN;
+    }
+    st.naps = k;
+    xSemaphoreGive(lock);
+    return k;
+}
+static void scan_nets(void)       // the same list for the phone's page
+{
     size_t o = 0;
+    int k = scan();
     nets[0] = 0;
-    if (esp_wifi_scan_start(NULL, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, ap) != ESP_OK) return;
-    for (int i = 0; i < n; i++) {
-        bool dup = !ap[i].ssid[0];
-        for (int k = 0; k < i && !dup; k++) dup = !strcmp((char *)ap[k].ssid, (char *)ap[i].ssid);
-        if (dup) continue;
+    for (int i = 0; i < k; i++) {
         char e[200];
-        form_html((char *)ap[i].ssid, e, sizeof e);
-        int w = snprintf(nets + o, sizeof nets - o, "<option value=\"%s\"%s>%s</option>", e, strcmp((char *)ap[i].ssid, cfg.ssid) ? "" : " selected", e);
+        form_html(st.ap[i].ssid, e, sizeof e);
+        int w = snprintf(nets + o, sizeof nets - o, "<option value=\"%s\"%s>%s</option>", e, strcmp(st.ap[i].ssid, cfg.ssid) ? "" : " selected", e);
         if (w < 0 || o + w >= sizeof nets) { nets[o] = 0; break; }
         o += w;
     }
@@ -120,7 +138,6 @@ static esp_err_t get_page(httpd_req_t *r)
 static esp_err_t post_save(httpd_req_t *r)
 {
     static char b[1024];
-    char id[16];
     int n = 0;
     if (r->content_len >= sizeof b) return send_page(r, "That was too long. Please try again.");
     while (n < (int)r->content_len) {
@@ -135,7 +152,6 @@ static esp_err_t post_save(httpd_req_t *r)
     if (!strcmp(c.ssid, "*")) form_get(b, "other", c.ssid, sizeof c.ssid);
     bool ok = form_get(b, "pass", c.pass, sizeof c.pass);
     form_get(b, "token", c.token, sizeof c.token);
-    form_get(b, "station", id, sizeof id);
     memset(b, 0, sizeof b);
     form_trim(c.token);
     if (!c.ssid[0]) return send_page(r, "Choose your Wi-Fi network.");
@@ -143,7 +159,7 @@ static esp_err_t post_save(httpd_req_t *r)
     if (!form_token_ok(c.token)) return send_page(r, "That doesn't look like a Tempest token. Copy only the token itself.");
     if (!c.pass[0] && !strcmp(c.ssid, cfg.ssid)) strcpy(c.pass, cfg.pass); // same network, blank: keep it
     if (!c.token[0]) strcpy(c.token, cfg.token);
-    c.station = atoi(id);
+    c.station = strcmp(c.token, cfg.token) ? 0 : cfg.station; // another account: its stations are different
     trial = c;
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_sendstr(r, "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\"><body style=\"font:20px/1.5 -apple-system,system-ui,sans-serif;max-width:460px;margin:40px auto;padding:0 20px\"><h1>Saved</h1><p>The display is connecting now. Look at its screen: if something is wrong, it will say so and show the code again.</p><p>You can close this page.</p>");
@@ -256,13 +272,24 @@ static int get(const char *url, char **out) // HTTP status, or -1. Never logs th
 }
 static void set_fc(fc_state_t s) { WITH_LOCK(st.fc = s); }
 static bool station_known; // the account was checked since the token was last entered
+static bool ask;           // on a new network: maybe the display moved to another station
 
 static bool fetch_station(void)
 {
     char url[200], *b;
     snprintf(url, sizeof url, API "/stations?token=%s", cfg.token);
     int s = get(url, &b), id = 0;
-    if (s == 200 && b) WITH_LOCK(id = model_stations(b, cfg.station));
+    if (s == 200 && b) {
+        model_station_t l[8];
+        int n = model_station_list(b, l, 8);
+        WITH_LOCK(id = model_stations(b, cfg.station);
+                  memset(st.station, 0, sizeof st.station);
+                  st.nstations = n;
+                  st.station_id = id;
+                  for (int i = 0; i < n; i++) { st.station[i].id = l[i].id; memcpy(st.station[i].name, l[i].name, sizeof l[i].name); }
+                  st.choose = n > 1 && (!cfg.station || ask));
+        ask = false;
+    }
     free(b);
     ESP_LOGI(TAG, "Stations: HTTP %d, %s", s, id ? "station found" : "no station");
     if (id) { station_known = true; return true; }
@@ -338,8 +365,8 @@ static void hub_task(void *a)
 static void net_task(void *a)
 {
     enum { CONNECT, TRY, UP, DOWN, SETUP } s = SETUP;
-    int64_t since = 0, next_fc = 0, next_sky = 0, next_save = 0, retry = 0;
-    bool dirty = false, sntp = false;
+    int64_t since = 0, next_upd = 0, next_fc = 0, next_sky = 0, next_save = 0, retry = 0;
+    bool dirty = false, sntp = false, by_panel = false;
     model_saved_t keep;
 
     if (cfg.ssid[0]) { s = CONNECT; since = up_ms(); join(&cfg); }
@@ -350,6 +377,31 @@ static void net_task(void *a)
         if (want_cancel) {
             want_cancel = false;
             if (s == SETUP && cfg.ssid[0]) { portal_stop(); WITH_LOCK(st.mode = NET_CONNECTING; st.problem[0] = 0); s = CONNECT; since = up_ms(); join(&cfg); }
+        }
+        if (want_scan) {
+            want_scan = false;
+            if (s != SETUP) {
+                if (!got_ip) { esp_wifi_disconnect(); vTaskDelay(pdMS_TO_TICKS(200)); } // it can't look around while trying to connect
+                if (!scan()) { vTaskDelay(pdMS_TO_TICKS(500)); scan(); }
+                if (!got_ip) last_reason = WIFI_REASON_ASSOC_LEAVE; // then carry on trying
+            }
+            WITH_LOCK(st.scanning = false);
+        }
+        if (want_station) {
+            want_station = false;
+            station_known = false;
+            store_cfg(&cfg);
+            next_fc = next_sky = 0;
+        }
+        if (want_join) {
+            want_join = false;
+            if (s != SETUP) {
+                WITH_LOCK(trial = panel; memset(&panel, 0, sizeof panel); strcpy(st.ssid, trial.ssid); st.mode = NET_CONNECTING);
+                by_panel = true;
+                join(&trial);
+                since = up_ms();
+                s = TRY;
+            }
         }
         switch (s) {
         case SETUP:
@@ -363,27 +415,31 @@ static void net_task(void *a)
             vTaskDelay(pdMS_TO_TICKS(1500)); // let the phone receive the reply
             portal_stop();
             WITH_LOCK(st.mode = NET_CONNECTING; st.problem[0] = 0; strcpy(st.ssid, trial.ssid));
+            by_panel = false;
             join(&trial);
             since = up_ms();
             s = TRY;
             break;
         case TRY: // new details are kept only once they work
             if (got_ip) {
-                bool other = strcmp(trial.token, cfg.token) || trial.station != cfg.station;
-                cfg = trial;
+                bool other = strcmp(trial.token, cfg.token);
+                if (strcmp(trial.ssid, cfg.ssid)) ask = other = true;
+                WITH_LOCK(cfg = trial);
                 store_cfg(&cfg);
                 memset(&trial, 0, sizeof trial);
                 if (other) station_known = false;
-                WITH_LOCK(st.configured = true; st.fc = FC_WAIT);
+                WITH_LOCK(st.configured = true; st.fc = FC_WAIT; if (by_panel) st.join = JOIN_OK);
                 next_fc = next_sky = 0;
             } else if (last_reason || t - since > 25000) {
                 if (!wrong_password(last_reason) && t - since < 25000) { // could be a passing problem
                     if (t - since > 2000) { last_reason = 0; esp_wifi_connect(); vTaskDelay(pdMS_TO_TICKS(2500)); }
                     break;
                 }
-                WITH_LOCK(strcpy(st.ssid, cfg.ssid));
-                portal_start(wrong_password(why) ? "That Wi-Fi password didn't work" : why == WIFI_REASON_NO_AP_FOUND ? "Couldn't find that network" : "Couldn't connect, try again");
-                s = SETUP;
+                const char *p = wrong_password(why) ? "That Wi-Fi password didn't work" : why == WIFI_REASON_NO_AP_FOUND ? "Couldn't find that network" : "Couldn't connect, try again";
+                memset(&trial, 0, sizeof trial);
+                WITH_LOCK(strcpy(st.ssid, cfg.ssid); snprintf(st.problem, sizeof st.problem, "%s", p); if (by_panel) st.join = JOIN_FAILED);
+                if (by_panel) { join(&cfg); s = CONNECT; } // back to the network that worked
+                else { portal_start(p); s = SETUP; }
                 since = up_ms();
                 break;
             } else break;
@@ -416,6 +472,15 @@ static void net_task(void *a)
             break;
         }
         }
+        if (t >= next_upd) {
+            update_in_t u = {.online = s == UP, .enabled = updates_on, .quiet = !alert_open};
+            int live;
+            WITH_LOCK(live = model_live_age(time(NULL)); u.local_min = model_local_min(time(NULL), &u.local_day));
+            u.healthy = s == UP && polls > 20 && (st.fc == FC_OK || (live >= 0 && live < 180));
+            upd_t r = update_tick(&u);
+            WITH_LOCK(st.upd = r);
+            next_upd = up_ms() + 5000;
+        }
         WITH_LOCK(dirty |= model_saved(&keep));
         if (dirty && t >= next_save) { dirty = false; next_save = t + 300000; store_model(&keep); }
         int rssi;
@@ -433,6 +498,9 @@ bool net_poll(net_view_t *v)
     st.hub_age = model_live_age(now);
     st.fc_age = model_fc_age(now);
     v->net = st;
+    v->night = model_night(now);
+    alert_open = v->alert == ALERT_OPEN;
+    polls++;
     xSemaphoreGive(lock);
     return true;
 }
@@ -443,6 +511,26 @@ void net_setup(bool on)
     want_setup = true;
 }
 void net_alert_ok(void) { WITH_LOCK(model_alert_ok()); }
+
+void net_updates(bool on) { updates_on = on; }
+void net_scan(void) { WITH_LOCK(st.scanning = true); want_scan = true; }
+void net_join(const char *ssid, const char *pass)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    panel = cfg; // keeps the token and station
+    snprintf(panel.ssid, sizeof panel.ssid, "%s", ssid);
+    if (pass) snprintf(panel.pass, sizeof panel.pass, "%s", pass);
+    st.join = JOIN_BUSY;
+    st.problem[0] = 0;
+    xSemaphoreGive(lock);
+    want_join = true;
+}
+void net_station(int32_t id)
+{
+    bool same;
+    WITH_LOCK(same = id == cfg.station; cfg.station = id; st.choose = false; if (!same) st.station_id = id);
+    if (!same) want_station = true;
+}
 
 static void *big(size_t n) { return heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT); }
 void net_start(void)
@@ -455,6 +543,7 @@ void net_start(void)
     strcpy(st.ssid, cfg.ssid);
     st.mode = NET_CONNECTING;
     st.hub_age = st.fc_age = -1;
+    update_start();
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

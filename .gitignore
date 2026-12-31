@@ -5,3 +5,5 @@ sdkconfig.old
 tests/out/
 tests/obj/
 tests/run_*
+*.key
+*private*.pem

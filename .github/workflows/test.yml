@@ -1,0 +1,22 @@
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check_keys.sh
+      - run: |
+          git clone -q --depth 1 -b v9.4.0 https://github.com/lvgl/lvgl components/lvgl
+          git clone -q --depth 1 -b v1.7.19 https://github.com/DaveGamble/cJSON /tmp/cjson
+          CJSON=/tmp/cjson tests/run.sh
+  build:
+    uses: ./.github/workflows/build.yml

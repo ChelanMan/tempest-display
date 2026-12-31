@@ -23,6 +23,8 @@ const model_saved_t *model_peek(void);
 bool model_udp(const char *json, int len, int64_t now);              // one broadcast from the hub; true if understood
 int64_t model_udp_time(const char *json, int len);                   // the hub's clock, 0 if none
 int  model_stations(const char *json, int32_t wanted);               // station ID, or 0 if none found
+typedef struct { int32_t id; char name[32]; } model_station_t;
+int  model_station_list(const char *json, model_station_t *out, int max); // the account's working stations
 bool model_forecast(const char *json, int64_t now);
 bool model_sky(const char *json, int64_t now);
 void model_view(wx_t *w, int64_t now);
@@ -34,5 +36,7 @@ alert_t model_alert(int64_t now, float *mi, int *min_ago);           // what the
 void model_alert_ok(void);                                           // OK was tapped
 
 int  model_tz(const char *tz, int32_t fallback, int64_t t);          // UTC offset in seconds, with US daylight saving
+int  model_local_min(int64_t now, int *day);     // minutes since local midnight, -1 if the time or zone isn't known yet
+float model_night(int64_t now);                  // 0 in daylight, 1 at night, between them for 30 minutes at each end; -1 unknown
 double model_sunset(double lat, double lon, int y, int m, int d);    // UTC epoch, 0 if the sun doesn't set
 double model_sunrise(double lat, double lon, int y, int m, int d);
