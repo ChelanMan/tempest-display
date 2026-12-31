@@ -135,11 +135,14 @@ static void draw_needle(int deg) // drawn at each angle with smooth edges; rotat
 static void build_main(void)
 {
     lv_obj_t *s = s_main = screen(C_BG);
-    m_date = txt(s, &b600_40, C_WHITE, 30, 74, "");
-    lv_obj_add_flag(m_date, LV_OBJ_FLAG_CLICKABLE); // tap the date for settings
-    lv_obj_set_ext_click_area(m_date, 24);
-    lv_obj_add_event_cb(m_date, go_cb, LV_EVENT_CLICKED, &s_set);
-    m_clock = txt(s, &b700_55, C_WHITE, 0, 79, "");
+    m_clock = txt(s, &b700_55, C_WHITE, 30, 79, "");
+    m_date = txt(s, &b600_40, C_WHITE, 0, 74, "");
+    lv_obj_t *tap[] = {m_clock, m_date}; // tap either for settings
+    for (int i = 0; i < 2; i++) {
+        lv_obj_add_flag(tap[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(tap[i], i ? 12 : 24); // the date is close to a button
+        lv_obj_add_event_cb(tap[i], go_cb, LV_EVENT_CLICKED, &s_set);
+    }
     nav(s, "Forecast", 642, 176, &s_fore);
     nav(s, "Tonight", 836, 158, &s_night);
 
@@ -205,12 +208,11 @@ static void show_main(void)
     char b[48];
     const char *u;
     show_now();
-    if (W.has_time) wx_date(&W, b, sizeof b); else snprintf(b, sizeof b, "Settings");
-    font(m_date, width(b, &b600_40) > 360 ? &b600_35 : &b600_40, 74); // "Wednesday, Sep 30"
-    lv_label_set_text(m_date, b);
-    if (W.has_time) wx_clock(W.hour, W.min, b, sizeof b); else b[0] = 0;
+    if (W.has_time) wx_clock(W.hour, W.min, b, sizeof b); else snprintf(b, sizeof b, "Settings"); // always something to tap
     lv_label_set_text(m_clock, b);
-    lv_obj_set_x(m_clock, 617 - width(b, &b700_55));
+    if (W.has_time) wx_date(&W, b, sizeof b); else b[0] = 0;
+    lv_label_set_text(m_date, b);
+    lv_obj_set_x(m_date, 617 - width(b, &b600_40));
 
     if (W.has_now) snprintf(b, sizeof b, "%ld", lroundf(W.temp)); else snprintf(b, sizeof b, "--");
     bool big = width(b, &b700_362) <= 385;

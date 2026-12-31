@@ -21,13 +21,15 @@ static int bad;
 #define OK(x) do{if(!(x)){bad++;printf("FAIL line %d: %s\n",__LINE__,#x);}}while(0)
 int main(void){lv_init();lv_tick_set_cb(tk);lv_display_t*d=lv_display_create(1024,600);lv_display_set_color_format(d,LV_COLOR_FORMAT_RGB565);
 lv_display_set_buffers(d,fb[0],fb[1],sizeof fb[0],LV_DISPLAY_RENDER_MODE_DIRECT);lv_display_set_flush_cb(d,fl);lv_indev_t*in=lv_indev_create();lv_indev_set_type(in,LV_INDEV_TYPE_POINTER);lv_indev_set_read_cb(in,rd);
-ui_prefs_t p=UI_PREFS_DEFAULT;ui_init(&p,"v0.3.0 · 1a2b3c4");wx_t w={.strike_min=-1};
+ui_prefs_t p=UI_PREFS_DEFAULT;ui_init(&p,"v0.3.1 · 1a2b3c4");wx_t w={.strike_min=-1};
 run(100);shot("01_start");
 ui_net_t s={.mode=NET_SETUP,.ap_name="Tempest-Setup",.ap_pass="k7mq-2x9d",.hub_age=-1,.fc_age=-1};ui_net(&s);shot("02_setup");strcpy(s.ap_pass,"");ui_net(&s);shot("02b_ready");strcpy(s.ap_pass,"k7mq-2x9d");ui_net(&s);
 tap(920,57);OK(setup==-1); // nothing to cancel on a new display
 strcpy(s.problem,"That Wi-Fi password didn't work");s.configured=1;strcpy(s.ssid,"Home IoT");ui_net(&s);shot("03_setup_retry");tap(920,57);OK(setup==0);
 ui_net_t c=n;c.mode=NET_CONNECTING;c.fc=FC_WAIT;c.hub_age=c.fc_age=-1;ui_net(&c);shot("04_connecting");
-ui_net(&n);w=SAMPLES[0];ui_update(&w);shot("05_main");tap(730,57);shot("06_forecast");tap(930,57);tap(915,57);shot("07_tonight");tap(930,57);
+ui_net(&n);w=SAMPLES[0];ui_update(&w);shot("05_main");tap(500,60);tap(880,404);OK(setup==1);setup=0;tap(920,57); // the date opens settings too
+w.wday=3;w.mon=9;w.mday=30;w.hour=12;w.min=45;ui_update(&w);shot("05b_widest");w=SAMPLES[0];ui_update(&w);
+tap(730,57);shot("06_forecast");tap(930,57);tap(915,57);shot("07_tonight");tap(930,57);
 tap(120,60);shot("08_settings");
 px=735;py=145;dn=1;run(80);px=590;run(80);dn=0;run(80);OK(br>45&&br<60&&sv.bright==br&&sv.night==30); // day slider
 px=475;py=219;dn=1;run(80);px=540;run(80);dn=0;run(80);OK(br>38&&br<50&&sv.night==br&&sv.bright>=sv.night); // night slider
