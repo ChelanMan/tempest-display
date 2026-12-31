@@ -1,0 +1,44 @@
+# Publishing a release builds the firmware from its tag, signs it and attaches the files.
+# The signing key is a secret of the "release" environment, which only version tags can use. The build itself never sees it.
+name: Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: firmware
+          path: out
+      - name: Sign and attach
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^set(PROJECT_VER "\(.*\)")$/\1/p' CMakeLists.txt)
+          [ "$TAG" = "v$version" ] || { echo "The tag is $TAG but the code says $version"; exit 1; }
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          cmp <(openssl pkey -in "$key" -pubout) <(openssl pkey -pubin -in main/update_key.pem) || { echo "The secret doesn't match main/update_key.pem"; exit 1; }
+          scripts/sign_release.sh "$version" out/tempest-display-update.bin "$key" > out/update.txt
+          openssl dgst -sha256 -verify main/update_key.pem -signature <(sed -n 2p out/update.txt | openssl base64 -d -A) <(head -1 out/update.txt | tr -d '\n')
+          # update.txt goes last: once it's there, displays start downloading
+          gh release upload "$TAG" out/*.bin --clobber
+          gh release upload "$TAG" out/update.txt --clobber

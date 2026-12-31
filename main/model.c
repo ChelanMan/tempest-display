@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <time.h>
 
 #define FRESH_HUB 180          // seconds; after this the internet reading takes over
@@ -281,7 +282,10 @@ int model_stations(const char *json, int32_t wanted)
             }
         if (!*serial && !wanted) continue;
         id = sid;
-        if (S.station != sid) { S.slp_ratio = 0; S.strike_at = 0; } // another station: its own height and history
+        if (S.station != sid) { // another station: its own height, history and readings
+            model_saved_t none = {0};
+            model_init(&none);
+        }
         S.station = sid;
         copy(S.serial, sizeof S.serial, serial);
         S.lat = numor(s, "latitude", 0);
@@ -294,6 +298,26 @@ int model_stations(const char *json, int32_t wanted)
     }
     cJSON_Delete(j);
     return id;
+}
+int model_station_list(const char *json, model_station_t *out, int max)
+{
+    cJSON *j = cJSON_Parse(json);
+    int n = 0;
+    const cJSON *s, *d;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(j, "stations")) {
+        bool works = false;
+        cJSON_ArrayForEach(d, cJSON_GetObjectItem(s, "devices")) works |= !strcmp(str(d, "device_type"), "ST") && *str(d, "serial_number");
+        int id = (int)numor(s, "station_id", 0);
+        if (!works || !id || n >= max) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        out[n].id = id;
+        const char *name = *str(s, "name") ? str(s, "name") : str(s, "public_name"); // what the owner calls it, if anything
+        if (*name) copy(out[n].name, sizeof out[n].name, name);
+        else snprintf(out[n].name, sizeof out[n].name, "Station %d", id);
+        n++;
+    }
+    cJSON_Delete(j);
+    return n;
 }
 static sky_t sky_of(const char *i)
 {
@@ -436,6 +460,23 @@ void model_view(wx_t *w, int64_t now)
             if (w->has_night) { w->night_cloud = lround(c / m); w->night_wind = roundf(v / m); }
         }
     }
+}
+int model_local_min(int64_t now, int *day)
+{
+    if (now < 1700000000 || !(S.tz[0] || S.tz_off)) return -1;
+    struct tm t = utc(now + offset(now));
+    if (day) *day = t.tm_mday;
+    return t.tm_hour * 60 + t.tm_min;
+}
+float model_night(int64_t now)
+{
+    if (now < 1700000000 || (!S.lat && !S.lon)) return -1;
+    struct tm t = utc(now + offset(now));
+    double set = model_sunset(S.lat, S.lon, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday), rise = model_sunrise(S.lat, S.lon, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    if (!set || !rise) return 0;
+    if (now < rise) return fmin(1, (rise - now) / 1800);
+    if (now > set) return fmin(1, (now - set) / 1800);
+    return 0;
 }
 int model_live_age(int64_t now) { int64_t t = rapid_t > hub.t ? rapid_t : hub.t; return t ? (int)(now - t) : -1; }
 int model_fc_age(int64_t now) { return fc_t ? (int)(now - fc_t) : -1; }

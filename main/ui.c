@@ -18,7 +18,7 @@ static ui_prefs_t P = UI_PREFS_DEFAULT;
 static wx_t W;
 static ui_net_t N;
 static const char *g_version = "";
-static lv_obj_t *s_main, *s_night, *s_fore, *s_alert, *s_set, *s_match, *s_setup;
+static lv_obj_t *s_main, *s_night, *s_fore, *s_alert, *s_set, *s_match, *s_setup, *s_nets, *s_keys, *s_stat;
 
 /* ---------- color ----------
    This panel's light output follows the signal almost directly (50% gray gives about 49% light; a normal
@@ -427,34 +427,41 @@ void ui_lightning(float mi, int min, bool open)
 }
 
 /* ---------- settings ---------- */
-static lv_obj_t *s_pct, *s_wifi, *s_hub, *s_fc;
+static lv_obj_t *s_day, *s_low, *s_dayp, *s_lowp, *s_wifi, *s_hub, *s_fc, *s_ver;
 static void build_all(void);
+static void show_set(void);
 
 static void bright_cb(lv_event_t *e)
 {
-    P.bright = lv_slider_get_value(lv_event_get_target_obj(e));
-    lv_label_set_text_fmt(s_pct, "%d%%", P.bright);
-    hal_brightness(P.bright);
+    lv_obj_t *l = lv_event_get_target_obj(e);
+    int v = lv_slider_get_value(l);
+    if (l == s_day) { P.bright = v; if (P.night > v) P.night = v; } else { P.night = v; if (P.bright < v) P.bright = v; } // night is never brighter than day
+    lv_slider_set_value(l == s_day ? s_low : s_day, l == s_day ? P.night : P.bright, LV_ANIM_OFF);
+    lv_label_set_text_fmt(s_dayp, "%d%%", P.bright);
+    lv_label_set_text_fmt(s_lowp, "%d%%", P.night);
+    hal_preview(v);
     if (lv_event_get_code(e) == LV_EVENT_RELEASED) hal_save(&P);
 }
-static void setup_cb(lv_event_t *e) { hal_setup((intptr_t)lv_event_get_user_data(e)); }
-
-static void build_set(void)
+static void switch_cb(lv_event_t *e)
 {
-    lv_obj_t *s = s_set = screen(C_BG);
-    txt(s, &b600_40, C_WHITE, 30, 74, "Settings");
-    nav(s, "Back", 861, 133, &s_main);
+    *(int *)lv_event_get_user_data(e) = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+    hal_save(&P);
+    show_set();
+}
+static void setup_cb(lv_event_t *e) { hal_setup((intptr_t)lv_event_get_user_data(e)); }
+static void nets_cb(lv_event_t *e) { (void)e; hal_scan(); lv_screen_load(s_nets); }
 
-    box(s, 30, 110, 964, 130, C_CARD, 18);
-    txt(s, &b600_40, C_WHITE, 55, 189, "Brightness");
-    s_pct = txt(s, &b600_40, C_AMBER, 870, 189, "");
-    lv_label_set_text_fmt(s_pct, "%d%%", P.bright);
+static lv_obj_t *slider(lv_obj_t *s, const char *name, int y, int v, lv_obj_t **pct)
+{
+    txt(s, &b600_35, C_WHITE, 55, y + 12, name);
+    *pct = txt(s, &b600_40, C_AMBER, 870, y + 13, "");
+    lv_label_set_text_fmt(*pct, "%d%%", v);
     lv_obj_t *l = lv_slider_create(s);
-    lv_obj_set_pos(l, 300, 158);
-    lv_obj_set_size(l, 520, 34);
+    lv_obj_set_pos(l, 345, y - 15);
+    lv_obj_set_size(l, 490, 30);
     lv_slider_set_range(l, 5, 100);
-    lv_slider_set_value(l, P.bright, LV_ANIM_OFF);
-    lv_obj_set_ext_click_area(l, 30);
+    lv_slider_set_value(l, v, LV_ANIM_OFF);
+    lv_obj_set_ext_click_area(l, 20);
     lv_obj_set_style_bg_color(l, col(C_DARKMOON), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(l, col(C_AMBER), LV_PART_INDICATOR);
@@ -462,22 +469,51 @@ static void build_set(void)
     lv_obj_set_style_pad_all(l, 12, LV_PART_KNOB);
     lv_obj_add_event_cb(l, bright_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(l, bright_cb, LV_EVENT_RELEASED, NULL);
+    return l;
+}
+static void toggle(lv_obj_t *s, const char *name, int x, int *v)
+{
+    box(s, x, 273, 474, 84, C_CARD, 18);
+    txt(s, &b600_35, C_WHITE, x + 25, 327, name);
+    lv_obj_t *w = lv_switch_create(s);
+    lv_obj_set_pos(w, x + 345, 287);
+    lv_obj_set_size(w, 104, 56);
+    lv_obj_set_ext_click_area(w, 14);
+    lv_obj_set_style_bg_color(w, col(C_DARKMOON), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(w, col(C_AMBER), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(w, col(C_DARKMOON), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(w, col(C_WHITE), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(w, -5, LV_PART_KNOB);
+    if (*v) lv_obj_add_state(w, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(w, switch_cb, LV_EVENT_VALUE_CHANGED, v);
+}
+static void build_set(void)
+{
+    lv_obj_t *s = s_set = screen(C_BG);
+    txt(s, &b600_40, C_WHITE, 30, 74, "Settings");
+    nav(s, "Back", 861, 133, &s_main);
 
-    button(s, "Match colors", 30, 255, 474, 90, go_cb, (intptr_t)&s_match);
-    button(s, "Wi-Fi and Tempest setup", 520, 255, 474, 90, setup_cb, 1);
+    box(s, 30, 105, 964, 156, C_CARD, 18);
+    s_day = slider(s, "Day brightness", 145, P.bright, &s_dayp);
+    s_low = slider(s, "Night brightness", 219, P.night, &s_lowp);
+    toggle(s, "Dim at night", 30, &P.dim);
+    toggle(s, "Automatic updates", 520, &P.update);
 
-    box(s, 30, 360, 964, 210, C_CARD, 18);
-    txt(s, &b600_35, C_SOFT, 55, 414, "Wi-Fi");
-    txt(s, &b600_35, C_SOFT, 55, 464, "Station");
-    txt(s, &b600_35, C_SOFT, 55, 514, "Forecast");
-    s_wifi = txt(s, &b600_35, C_WHITE, 230, 414, "");
-    s_hub = txt(s, &b600_35, C_WHITE, 230, 464, "");
-    s_fc = txt(s, &b600_35, C_WHITE, 230, 514, "");
-    lv_obj_set_width(s_wifi, 740); // a very long network name ends in dots
-    lv_label_set_long_mode(s_wifi, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(s_wifi, b600_35.line_height);
-    lv_obj_t *v = txt(s, &b600_32, C_SOFT, 0, 552, g_version);
-    lv_obj_set_x(v, 970 - width(g_version, &b600_32));
+    button(s, "Wi-Fi", 30, 369, 229, 70, nets_cb, 0);
+    button(s, "Station", 275, 369, 229, 70, go_cb, (intptr_t)&s_stat);
+    button(s, "Colors", 520, 369, 229, 70, go_cb, (intptr_t)&s_match);
+    button(s, "Phone setup", 765, 369, 229, 70, setup_cb, 1);
+
+    box(s, 30, 451, 964, 140, C_CARD, 18);
+    static const char *T[] = {"Wi-Fi", "Station", "Forecast", "Version"};
+    lv_obj_t **v[] = {&s_wifi, &s_hub, &s_fc, &s_ver};
+    for (int i = 0; i < 4; i++) {
+        txt(s, &b600_32, C_SOFT, 55, 482 + i * 33, T[i]);
+        *v[i] = txt(s, &b600_32, C_WHITE, 205, 482 + i * 33, "");
+        lv_obj_set_width(*v[i], 765); // a very long name ends in dots
+        lv_label_set_long_mode(*v[i], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(*v[i], b600_32.line_height);
+    }
 }
 static void ago(char *b, size_t n, const char *what, int s)
 {
@@ -499,25 +535,230 @@ static void show_set(void)
     else snprintf(b, sizeof b, N.mode == NET_SETUP ? "Not set up" : N.mode == NET_CONNECTING ? "Connecting to %s" : "Can't reach %s", N.ssid);
     say(s_wifi, b, N.mode == NET_ONLINE);
 
-    if (N.hub_age < 0) snprintf(b, sizeof b, W.has_now ? "Hub not heard, using the internet" : "Not heard yet");
-    else ago(b, sizeof b, N.hub_age < 180 ? "Live from the hub," : "Hub went quiet", N.hub_age);
-    say(s_hub, b, N.hub_age >= 0 && N.hub_age < 180);
+    char a[16], who[40] = "";
+    for (int i = 0; i < N.nstations; i++) if (N.station[i].id == N.station_id) snprintf(who, sizeof who, "%s, ", N.station[i].name);
+    if (N.hub_age < 0) snprintf(b, sizeof b, "%s%s", who, W.has_now ? "from the internet" : "not heard yet");
+    else if (N.hub_age < 60) snprintf(b, sizeof b, "%slive %d seconds ago", who, N.hub_age);
+    else { wx_age(N.hub_age / 60, a, sizeof a); snprintf(b, sizeof b, N.hub_age < 180 ? "%slive %s ago" : "%shub quiet for %s", who, a); }
+    if (!who[0] && b[0] >= 'a') b[0] -= 32;
+    say(s_hub, b, N.hub_age < 0 ? W.has_now : N.hub_age < 180);
 
     static const char *E[] = {[FC_WAIT] = "Waiting", [FC_NO_INTERNET] = "No internet", [FC_BAD_TOKEN] = "Tempest didn't accept the token",
         [FC_NO_TOKEN] = "No Tempest token entered", [FC_NO_STATION] = "No Tempest station on this account", [FC_ERROR] = "The service had a problem, trying again"};
     if (N.fc == FC_OK && N.fc_age >= 0) ago(b, sizeof b, "Updated", N.fc_age);
     else snprintf(b, sizeof b, "%s", N.fc == FC_OK ? "Waiting" : E[N.fc]);
     say(s_fc, b, N.fc == FC_OK || N.fc == FC_WAIT);
+
+    static const char *V[] = {[UPD_WAIT] = "", [UPD_OFF] = ", updates off", [UPD_OK] = ", up to date", [UPD_READY] = ", update at 2 AM", [UPD_ERROR] = ", couldn't check for updates",
+        [UPD_GAVE_UP] = ", an update didn't work"};
+    snprintf(b, sizeof b, "%s%s", g_version, P.update ? V[N.upd == UPD_OFF ? UPD_WAIT : N.upd] : V[UPD_OFF]);
+    say(s_ver, b, N.upd != UPD_ERROR && N.upd != UPD_GAVE_UP);
+}
+
+/* ---------- lists: networks and stations ---------- */
+static lv_obj_t *n_list, *n_note, *t_list, *t_note;
+static char k_ssid[33], k_text[65];
+static bool k_name, k_upper, k_sym, k_show, k_wait, k_failed; // typing a network's name; capitals; symbols; password visible; connecting; it didn't work
+static void keys_open(const char *ssid);
+static void keys_show(void);
+static lv_obj_t *list(lv_obj_t *s)
+{
+    lv_obj_t *l = box(s, 0, 105, 1024, 495, C_BG, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    lv_obj_set_style_pad_bottom(l, 15, 0);
+    lv_obj_set_style_width(l, 8, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(l, col(C_LINE), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(l, 6, LV_PART_SCROLLBAR);
+    return l;
+}
+static void row(lv_obj_t *l, int i, const char *name, const char *note, bool on, lv_event_cb_t cb, intptr_t arg)
+{
+    lv_obj_t *b = box(l, 30, i * 96, 964, 84, C_CARD, 16);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(b, col(C_DARKMOON), LV_STATE_PRESSED);
+    if (on) { lv_obj_set_style_border_width(b, 4, 0); lv_obj_set_style_border_color(b, col(C_AMBER), 0); }
+    lv_obj_t *t = txt(b, &b600_38, C_WHITE, 0, 0, name);
+    lv_obj_set_size(t, 640, b600_38.line_height);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, on ? 24 : 28, 3);
+    lv_obj_align(txt(b, &b600_32, C_SOFT, 0, 0, note), LV_ALIGN_RIGHT_MID, on ? -24 : -28, 3);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)arg);
+}
+static void net_cb(lv_event_t *e)
+{
+    int i = (intptr_t)lv_event_get_user_data(e);
+    if (i >= 0 && i < N.naps && N.ap[i].open) { snprintf(k_ssid, sizeof k_ssid, "%s", N.ap[i].ssid); keys_open(k_ssid); k_wait = true; hal_join(k_ssid, ""); keys_show(); return; }
+    keys_open(i >= 0 && i < N.naps ? N.ap[i].ssid : NULL);
+}
+static void show_nets(void)
+{
+    lv_obj_clean(n_list);
+    if (N.scanning) { lv_obj_remove_flag(n_note, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_add_flag(n_note, LV_OBJ_FLAG_HIDDEN);
+    int k = 0;
+    for (int i = 0; i < N.naps; i++) {
+        bool on = N.mode == NET_ONLINE && !strcmp(N.ap[i].ssid, N.ssid);
+        row(n_list, k++, N.ap[i].ssid, on ? "Connected" : N.ap[i].rssi >= -67 ? "Good" : N.ap[i].rssi >= -75 ? "Fair" : "Weak", on, net_cb, i);
+    }
+    row(n_list, k, "Other network", "Type the name", false, net_cb, -1);
+    lv_obj_scroll_to_y(n_list, 0, LV_ANIM_OFF);
+}
+static void build_nets(void)
+{
+    lv_obj_t *s = s_nets = screen(C_BG);
+    txt(s, &b600_40, C_WHITE, 30, 74, "Choose a Wi-Fi network");
+    nav(s, "Back", 861, 133, &s_set);
+    n_list = list(s);
+    n_note = txt(s, &b600_40, C_SOFT, 30, 170, "Looking for networks");
+}
+static void stat_cb(lv_event_t *e)
+{
+    int i = (intptr_t)lv_event_get_user_data(e);
+    if (i < N.nstations) hal_station(N.station[i].id);
+    lv_screen_load(s_main);
+}
+static void stat_back_cb(lv_event_t *e)
+{
+    (void)e;
+    if (N.choose) hal_station(N.station_id); // leaving without a choice keeps the one showing
+    lv_screen_load(s_main);
+}
+static void show_stat(void)
+{
+    lv_obj_clean(t_list);
+    for (int i = 0; i < N.nstations; i++) row(t_list, i, N.station[i].name, N.station[i].id == N.station_id ? "Showing now" : "", N.station[i].id == N.station_id, stat_cb, i);
+    lv_label_set_text(t_note, N.nstations ? "These are the stations in your Tempest account." : "Waiting for the list from Tempest");
+    base(t_note, 105 + (N.nstations < 5 ? N.nstations * 96 + 45 : 700)); // no room under a long list
+}
+static void build_stat(void)
+{
+    lv_obj_t *s = s_stat = screen(C_BG);
+    txt(s, &b600_40, C_WHITE, 30, 74, "Choose a station");
+    button(s, "Back", 861, 25, 133, 65, stat_back_cb, 0);
+    t_list = list(s);
+    t_note = txt(s, &b600_32, C_SOFT, 30, 170, "");
+}
+
+/* ---------- keyboard ---------- */
+static lv_obj_t *k_title, *k_box, *k_line, *k_eye, *k_pad, *k_go;
+#define R1 "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n"
+static const char *const LOW[] = {R1, "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n", " ", "a", "s", "d", "f", "g", "h", "j", "k", "l", " ", "\n", "ABC", "z", "x", "c", "v", "b", "n", "m", "Delete", "\n", "#+=", "Space", " ", ""};
+static const char *const UPP[] = {R1, "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n", " ", "A", "S", "D", "F", "G", "H", "J", "K", "L", " ", "\n", "abc", "Z", "X", "C", "V", "B", "N", "M", "Delete", "\n", "#+=", "Space", " ", ""};
+static const char *const SYM[] = {"!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "\n", "-", "_", "=", "+", "[", "]", "{", "}", ";", ":", "\n", " ", "'", "\"", ",", ".", "/", "?", "\\", "|", "~", " ", "\n", " ", "`", "<", ">", "1", "2", "3", "4", "Delete", "\n", "abc", "Space", " ", ""};
+static void keys_layout(void)
+{
+    lv_buttonmatrix_set_map(k_pad, k_sym ? SYM : k_upper ? UPP : LOW);
+    static const uint8_t WIDTH[] = {2,2,2,2,2,2,2,2,2,2, 2,2,2,2,2,2,2,2,2,2, 1,2,2,2,2,2,2,2,2,2,1, 3,2,2,2,2,2,2,2,3, 3,12,5};
+    lv_buttonmatrix_clear_button_ctrl_all(k_pad, LV_BUTTONMATRIX_CTRL_HIDDEN | LV_BUTTONMATRIX_CTRL_CHECKED);
+    for (int i = 0; i < 43; i++) {
+        lv_buttonmatrix_set_button_width(k_pad, i, WIDTH[i]);
+        const char *t = lv_buttonmatrix_get_button_text(k_pad, i);
+        if (!strcmp(t, " ")) lv_buttonmatrix_set_button_ctrl(k_pad, i, LV_BUTTONMATRIX_CTRL_HIDDEN);
+        if (i == 31 || i == 39 || i == 40) lv_buttonmatrix_set_button_ctrl(k_pad, i, LV_BUTTONMATRIX_CTRL_CHECKED); // the working keys look different
+        if (i != 39) lv_buttonmatrix_set_button_ctrl(k_pad, i, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+    }
+}
+static void keys_show(void)
+{
+    char b[80], t[72];
+    bool busy = k_wait, failed = k_failed && !k_text[0];
+    int n = strlen(k_text);
+    for (int i = 0; i < n; i++) t[i] = k_name || k_show || i == n - 1 ? k_text[i] : '*';
+    snprintf(t + n, sizeof t - n, "|");
+    const char *p = t;
+    while (width(p, &b600_40) > 750) p++; // the end stays visible
+    lv_label_set_text(k_line, p);
+    if (k_name) snprintf(b, sizeof b, "Network name");
+    else snprintf(b, sizeof b, "%s %s", busy ? "Connecting to" : failed ? "" : "Password for", failed ? N.problem : k_ssid);
+    lv_label_set_text(k_title, b[0] == ' ' ? b + 1 : b);
+    lv_obj_set_style_text_color(k_title, col(failed ? C_AMBER : C_WHITE), 0);
+    lv_label_set_text(lv_obj_get_child(k_eye, 0), k_show ? "Hide" : "Show");
+    if (k_name) lv_obj_add_flag(k_eye, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(k_eye, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(lv_obj_get_child(k_go, 0), k_name ? "Next" : busy ? "Wait" : "Connect");
+    bool ok = !busy && (k_name ? n > 0 : n >= 8 || (!n && !strcmp(k_ssid, N.ssid)));
+    lv_obj_set_style_bg_color(k_go, col(ok ? C_AMBER : C_DARKMOON), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(k_go, 0), col(ok ? C_BG : C_SOFT), 0);
+    if (ok) lv_obj_add_flag(k_go, LV_OBJ_FLAG_CLICKABLE); else lv_obj_remove_flag(k_go, LV_OBJ_FLAG_CLICKABLE);
+}
+static void keys_open(const char *ssid)
+{
+    k_name = !ssid;
+    if (ssid && ssid != k_ssid) snprintf(k_ssid, sizeof k_ssid, "%s", ssid);
+    memset(k_text, 0, sizeof k_text);
+    k_upper = k_sym = k_show = k_wait = k_failed = false;
+    keys_layout();
+    keys_show();
+    lv_screen_load(s_keys);
+}
+static void pad_cb(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target_obj(e);
+    const char *t = lv_buttonmatrix_get_button_text(o, lv_buttonmatrix_get_selected_button(o));
+    int n = strlen(k_text), max = k_name ? 32 : 64;
+    if (!t || k_wait) return;
+    if (!strcmp(t, "ABC")) { k_upper = true; keys_layout(); }
+    else if (!strcmp(t, "abc")) { k_upper = k_sym = false; keys_layout(); }
+    else if (!strcmp(t, "#+=")) { k_sym = true; keys_layout(); }
+    else if (!strcmp(t, "Delete")) { if (n) k_text[n - 1] = 0; }
+    else if (n < max) k_text[n] = !strcmp(t, "Space") ? ' ' : t[0];
+    keys_show();
+}
+static void eye_cb(lv_event_t *e) { (void)e; k_show = !k_show; keys_show(); }
+static void join_cb(lv_event_t *e)
+{
+    (void)e;
+    if (k_name) { snprintf(k_ssid, sizeof k_ssid, "%.32s", k_text); keys_open(k_ssid); return; }
+    k_wait = true;
+    k_failed = false;
+    hal_join(k_ssid, k_text[0] ? k_text : NULL);
+    keys_show();
+}
+static void build_keys(void)
+{
+    lv_obj_t *s = s_keys = screen(C_BG);
+    k_title = txt(s, &b600_40, C_WHITE, 30, 74, "");
+    lv_obj_set_size(k_title, 800, b600_40.line_height);
+    lv_label_set_long_mode(k_title, LV_LABEL_LONG_MODE_DOTS);
+    nav(s, "Back", 861, 133, &s_nets);
+    k_box = box(s, 30, 105, 800, 78, C_CARD, 16);
+    lv_obj_set_style_border_width(k_box, 2, 0);
+    lv_obj_set_style_border_color(k_box, col(C_LINE), 0);
+    k_line = txt(s, &b600_40, C_WHITE, 55, 159, "");
+    k_eye = button(s, "Show", 846, 105, 148, 78, eye_cb, 0);
+
+    k_pad = lv_buttonmatrix_create(s);
+    lv_obj_remove_style_all(k_pad);
+    lv_obj_set_pos(k_pad, 30, 200);
+    lv_obj_set_size(k_pad, 964, 385);
+    lv_obj_set_style_pad_gap(k_pad, 7, 0);
+    lv_obj_set_style_text_font(k_pad, &b600_35, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(k_pad, col(C_WHITE), LV_PART_ITEMS);
+    lv_obj_set_style_bg_opa(k_pad, LV_OPA_COVER, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k_pad, col(C_CARD), LV_PART_ITEMS);
+    lv_obj_set_style_radius(k_pad, 12, LV_PART_ITEMS);
+    lv_obj_set_style_border_width(k_pad, 2, LV_PART_ITEMS); // the dark tiles are hard to tell apart on this panel
+    lv_obj_set_style_border_color(k_pad, col(C_DARKMOON), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k_pad, col(C_DARKMOON), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(k_pad, col(C_LINE), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_add_event_cb(k_pad, pad_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    k_go = button(s, "Connect", 755, 515, 239, 70, join_cb, 0);
+    lv_obj_set_style_border_width(k_go, 0, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(k_go, 0), col(C_BG), 0);
+    lv_obj_set_ext_click_area(k_go, 0);
+    keys_layout();
+    keys_show();
 }
 
 /* ---------- match colors ---------- */
 static void rebuild(void *p)
 {
     (void)p;
-    lv_obj_t *old[] = {s_main, s_night, s_fore, s_alert, s_set, s_match, s_setup};
+    lv_obj_t *old[] = {s_main, s_night, s_fore, s_alert, s_set, s_match, s_setup, s_nets, s_keys, s_stat};
     build_all();
     lv_screen_load(s_match);
-    for (int i = 0; i < 7; i++) lv_obj_delete(old[i]);
+    for (int i = 0; i < 10; i++) lv_obj_delete(old[i]);
 }
 static void pick_cb(lv_event_t *e)
 {
@@ -601,8 +842,13 @@ static void build_all(void)
     build_set();
     build_match();
     build_setup();
+    build_nets();
+    build_keys();
+    build_stat();
     refresh();
     show_setup();
+    show_nets();
+    show_stat();
 }
 void ui_update(const wx_t *w)
 {
@@ -619,7 +865,17 @@ void ui_net(const ui_net_t *n)
     if (N.mode == NET_SETUP && old.mode != NET_SETUP) lv_screen_load(s_setup);
     if (N.mode != NET_SETUP && lv_screen_active() == s_setup) lv_screen_load(s_main);
     if (old.mode != N.mode) show_now();
-    if (lv_screen_active() == s_set || old.mode != N.mode || old.fc != N.fc) show_set();
+    if (old.scanning != N.scanning || (!N.scanning && lv_screen_active() != s_nets && (old.naps != N.naps || memcmp(old.ap, N.ap, sizeof N.ap)))) show_nets();
+    if (old.nstations != N.nstations || old.station_id != N.station_id || memcmp(old.station, N.station, sizeof N.station)) show_stat();
+    if (k_wait && (N.join == JOIN_OK || N.join == JOIN_FAILED)) {
+        k_wait = false;
+        k_failed = N.join == JOIN_FAILED;
+        memset(k_text, 0, sizeof k_text);
+        keys_show();
+        if (!k_failed && lv_screen_active() == s_keys) lv_screen_load(s_main);
+    }
+    if (N.choose && !old.choose && lv_screen_active() != s_alert) lv_screen_load(s_stat);
+    if (lv_screen_active() == s_set || old.mode != N.mode || old.fc != N.fc || old.upd != N.upd) show_set();
 }
 void ui_init(const ui_prefs_t *p, const char *version)
 {
@@ -628,6 +884,7 @@ void ui_init(const ui_prefs_t *p, const char *version)
     P.amber = LV_CLAMP(0, P.amber, 4);
     P.white = LV_CLAMP(0, P.white, 4);
     P.tile = LV_CLAMP(0, P.tile, 4);
+    P.night = LV_CLAMP(5, P.night, 100);
     g_version = version;
     memset(&W, 0, sizeof W);
     W.strike_min = -1;

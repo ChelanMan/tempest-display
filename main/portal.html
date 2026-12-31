@@ -8,7 +8,5 @@
 <label class="show"><input type="checkbox" id="sh">Show password</label>
 <label for="token">Tempest access token</label><input id="token" name="token" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="<!--TOKPH-->">
 <small>From tempestwx.com: Settings, Data Authorizations, Create Token. Needed for the forecast.</small>
-<label for="station">Station ID (optional)</label><input id="station" name="station" inputmode="numeric" pattern="[0-9]*" maxlength="9" placeholder="Found automatically">
-<small>Only needed if your account has more than one station.</small>
 <button>Save</button></form>
 <script>var s=document.getElementById('ssid'),p=document.getElementById('pass');s.onchange=function(){document.getElementById('ow').style.display=s.value=='*'?'block':'none';document.getElementById('other').required=s.value=='*'};document.getElementById('sh').onchange=function(){p.type=this.checked?'text':'password'}</script></body></html>

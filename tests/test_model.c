@@ -134,6 +134,29 @@ int main(void)
         model_init(NULL); OK(REPORT(t + 900, 39, 1)); OK(model_alert(t + 903, &mi, &ago) != ALERT_OPEN); // 24 miles: noted, no alert
         model_view(&W, t + 903); NEAR(W.strike_mi, 24.2, .1);
     }
+    /* choosing a station, night, local time */
+    {
+        model_station_t l[4];
+        const char *two = "{\"stations\":[{\"station_id\":1,\"name\":\"Hub only\",\"devices\":[{\"device_type\":\"HB\",\"serial_number\":\"HB-1\"}]},"
+            "{\"station_id\":7,\"name\":\"Home\",\"latitude\":39.74,\"longitude\":-104.99,\"timezone\":\"America/Denver\",\"devices\":[{\"device_type\":\"ST\",\"serial_number\":\"ST-1\"}]},"
+            "{\"station_id\":8,\"name\":\"\",\"latitude\":40,\"longitude\":-105,\"timezone\":\"America/Denver\",\"devices\":[{\"device_type\":\"ST\",\"serial_number\":\"ST-2\"}]}]}";
+        int day = 0;
+        OK(model_station_list(two, l, 4) == 2 && l[0].id == 7 && !strcmp(l[0].name, "Home") && !strcmp(l[1].name, "Station 8"));
+        OK(model_station_list(two, l, 1) == 1); OK(model_station_list("x", l, 4) == 0); OK(model_station_list("{}", l, 4) == 0);
+        model_init(NULL);
+        OK(model_night(now) == -1); OK(model_local_min(now, NULL) == -1); OK(model_local_min(100, NULL) == -1);
+        OK(model_stations(two, 0) == 7);
+        OK(model_local_min(now, &day) == 14 * 60 + 45 && day == 30);
+        OK(model_night(now) == 0); OK(model_night(mid + 60) == 1); OK(model_night(mid + 23 * 3600) == 1);
+        int64_t set = mid + 16 * 3600 + 44 * 60, rise = mid + 7 * 3600 + 21 * 60;
+        NEAR(model_night(set + 900), .5, .12); NEAR(model_night(rise - 900), .5, .12); OK(model_night(rise + 300) == 0); OK(model_night(set - 300) == 0); OK(model_night(rise - 2200) == 1);
+        OK(udp(now, "{\"serial_number\":\"ST-1\",\"type\":\"obs_st\",\"obs\":[[%lld,0,1,2,315,3,925,10,50,0,0,0,0,0,0,0,2.6,1]]}", (long long)now - 2));
+        model_view(&W, now); OK(W.has_now);
+        OK(model_stations(two, 7) == 7); model_view(&W, now); OK(W.has_now);   // same station: nothing lost
+        OK(model_stations(two, 8) == 8); model_view(&W, now); OK(!W.has_now && W.strike_min == -1 && model_live_age(now) == -1); // another one: none of the old readings
+        OK(!udp(now, "{\"serial_number\":\"ST-1\",\"type\":\"rapid_wind\",\"ob\":[%lld,2.3,128]}", (long long)now));
+        model_saved_t sv; OK(model_saved(&sv) && sv.station == 8);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
