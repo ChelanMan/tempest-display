@@ -120,6 +120,20 @@ int main(void)
     model_forecast(forecast(z, mid, b), z); OK(model_alert(z, &mi, &ago) == ALERT_OPEN && ago == 2); NEAR(mi, 6, .01);
     model_alert_ok(); model_forecast(forecast(z + 60, mid, b), z + 60); OK(model_alert(z + 60, &mi, &ago) == ALERT_NONE);
     model_saved(&sv); model_init(&sv); model_forecast(forecast(z + 90, mid, b), z + 90); OK(model_alert(z + 90, &mi, &ago) == ALERT_NONE);
+    /* a strike whose own message was lost: the minute report still raises the alert */
+    {
+        #define REPORT(t, km, n) udp((t) + 2, "{\"serial_number\":\"ST-1\",\"type\":\"obs_st\",\"obs\":[[%lld,0,1,2,315,3,925,10,50,0,0,0,0,0,%g,%d,2.6,1]]}", (long long)(t), (double)(km), (n))
+        float mi; int ago; int64_t t = z + 40 * 86400;
+        model_init(NULL);
+        OK(REPORT(t, 0, 0)); OK(model_alert(t + 3, &mi, &ago) != ALERT_OPEN);
+        OK(REPORT(t + 60, 16.0934, 2)); OK(model_alert(t + 63, &mi, &ago) == ALERT_OPEN); NEAR(mi, 10, .01); OK(ago == 0);
+        model_alert_ok(); OK(model_alert(t + 64, &mi, &ago) != ALERT_OPEN);
+        OK(strike(t + 100, 9)); OK(REPORT(t + 120, 1, 1)); // the strike itself was heard, so the average adds nothing
+        OK(model_alert(t + 123, &mi, &ago) != ALERT_OPEN); model_view(&W, t + 123); NEAR(W.strike_mi, 9, .01);
+        OK(REPORT(t + 180, 4.82803, 1)); OK(model_alert(t + 183, &mi, &ago) == ALERT_OPEN); NEAR(mi, 3, .01); // much closer: alerts again
+        model_init(NULL); OK(REPORT(t + 900, 39, 1)); OK(model_alert(t + 903, &mi, &ago) != ALERT_OPEN); // 24 miles: noted, no alert
+        model_view(&W, t + 903); NEAR(W.strike_mi, 24.2, .1);
+    }
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

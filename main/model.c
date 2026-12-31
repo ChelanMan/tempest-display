@@ -250,6 +250,11 @@ bool model_udp(const char *json, int len, int64_t now)
                 if (d != rain_day) { rain_day = d; rain_cloud = rain_since = 0; }
                 if (has[12]) rain_since += v[12] / 25.4;
                 seen(hub.t, hub.temp);
+                // Each strike is announced once and never repeated. This report counts them, so it catches one that got lost.
+                if (has[14] && has[15] && v[15] >= 1 && v[14] >= 0) {
+                    double span = has[17] && v[17] >= 1 ? v[17] * 60 : 60;
+                    if (S.strike_at <= v[0] - span) strike(v[0], v[14] * 0.621371, now);
+                }
                 ok = true;
             }
         }
