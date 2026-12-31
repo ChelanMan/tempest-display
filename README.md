@@ -13,7 +13,7 @@ A standalone 7" weather display for a WeatherFlow Tempest station. It runs on a 
 - **Lightning within 20 miles** fills the screen, and the distance and time stay current. After OK it stays quiet unless a strike lands at least 5 miles closer, or 30 minutes pass without one. It closes by itself 30 minutes after the last strike.
 - **Old readings say so**, for example "From 14 min ago".
 - **Night dimming** follows the sun: it fades down after sunset and back up before sunrise. A touch brings the light back for a minute, and lightning alerts are always bright.
-- **Settings** (tap the date) holds day and night brightness, Wi-Fi, the station, colors, connection status and the running version.
+- **Settings** (tap the clock or the date) holds day and night brightness, Wi-Fi, the station, colors, connection status and the running version.
 - **Automatic updates** install new releases of this project at 2 a.m. See below.
 
 ## What you need
