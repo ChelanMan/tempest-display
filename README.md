@@ -63,7 +63,7 @@ idf.py build
 Then make the single file for a first install, from the `build` folder:
 
 ```sh
-python -m esptool --chip esp32s3 merge-bin -o tempest-display.bin @flash_args
+python -m esptool --chip esp32s3 merge_bin -o tempest-display.bin @flash_args
 ```
 
 Flash it at `0x0`, which erases saved settings. To update by cable and keep them, run `scripts/package.sh build out` and flash `cable-update-1-at-0x0.bin` and `cable-update-2-at-0xf000.bin` at the addresses in their names. Both are also attached to each release.

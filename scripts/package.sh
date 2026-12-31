@@ -3,7 +3,8 @@
 set -eu
 out=$(mkdir -p "$2" && cd "$2" && pwd)
 cd "$1"
-E="python -m esptool --chip esp32s3 merge-bin --flash-mode dio --flash-freq 80m --flash-size 16MB"
+# underscores: understood by esptool 4 and 5
+E="python -m esptool --chip esp32s3 merge_bin --flash_mode dio --flash_freq 80m --flash_size 16MB"
 $E -o "$out/tempest-display.bin" @flash_args                 # first install, at 0x0: erases saved settings
 cp tempest_display.bin "$out/tempest-display-update.bin"     # what displays download by themselves
 # Updating by cable without losing settings takes two files, because the settings are stored between them.
