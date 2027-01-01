@@ -57,6 +57,6 @@ for(int k=0;k<40;k++)tap(320+151*(k%5),180+157*(k%3));tap(620,180);tap(620,330);
 ui_lightning(19,0,1);shot("12_lightning");ui_lightning(17,1,1);tap(890,512);OK(oks==1);shot("13_after_ok");ui_lightning(5,3,1);run(50);ui_lightning(5,30,0);shot("14_cleared");
 w=SAMPLES[1];ui_update(&w);shot("15_hot");w=SAMPLES[2];ui_update(&w);shot("16_cold");
 w=SAMPLES[0];w.stale_min=14;w.has_night=0;w.fc_stale_h=7;ui_update(&w);n.hub_age=850;n.fc=FC_NO_INTERNET;ui_net(&n);shot("17_stale");tap(730,57);shot("18_fc_stale");tap(930,57);tap(915,57);shot("19_night_none");tap(930,57);
-n.upd=UPD_ERROR;n.mode=NET_OFFLINE;w.stale_min=200;ui_update(&w);ui_net(&n);shot("20_nowifi");tap(150,130);shot("21_settings_bad");tap(930,57);
+n.upd=UPD_ERROR;strcpy(n.upd_why,"download stopped at 100%");n.mode=NET_OFFLINE;w.stale_min=200;ui_update(&w);ui_net(&n);shot("20_nowifi");tap(150,130);shot("21_settings_bad");tap(930,57);
 memset(&w,0,sizeof w);w.strike_min=-1;w.has_time=1;w.wday=3;w.mon=12;w.mday=30;w.hour=9;ui_update(&w);tap(730,57);shot("22_fc_none");
 printf("%s\n",bad?"screens: FAILED":"screens ok");return bad!=0;}
