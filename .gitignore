@@ -7,3 +7,4 @@ tests/obj/
 tests/run_*
 *.key
 *private*.pem
+tests/live/build.log
