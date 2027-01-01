@@ -551,9 +551,9 @@ static void show_set(void)
     else snprintf(b, sizeof b, "%s", N.fc == FC_OK ? "Waiting" : E[N.fc]);
     say(s_fc, b, N.fc == FC_OK || N.fc == FC_WAIT);
 
-    static const char *V[] = {[UPD_WAIT] = "", [UPD_OFF] = ", updates off", [UPD_OK] = ", up to date", [UPD_READY] = ", update at 2 AM", [UPD_ERROR] = ", couldn't check for updates",
+    static const char *V[] = {[UPD_WAIT] = "", [UPD_OFF] = ", updates off", [UPD_OK] = ", up to date", [UPD_READY] = ", update at 2 AM", [UPD_ERROR] = ", update problem: ",
         [UPD_GAVE_UP] = ", an update didn't work"};
-    snprintf(b, sizeof b, "%s%s", g_version, P.update ? V[N.upd == UPD_OFF ? UPD_WAIT : N.upd] : V[UPD_OFF]);
+    snprintf(b, sizeof b, "%s%s%s", g_version, P.update ? V[N.upd == UPD_OFF ? UPD_WAIT : N.upd] : V[UPD_OFF], P.update && N.upd == UPD_ERROR ? N.upd_why : "");
     say(s_ver, b, N.upd != UPD_ERROR && N.upd != UPD_GAVE_UP);
 }
 

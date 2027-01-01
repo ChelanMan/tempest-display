@@ -28,11 +28,12 @@ static const char *TAG = "update";
 #define TRIAL_MS 600000      // a new version has this long to start and get online
 #endif
 #define TRIES 3
+#define URL_MAX 3072
 
 extern const char key_main[] asm("_binary_update_key_pem_start"), key_spare[] asm("_binary_update_key_spare_pem_start");
 static store_upd_t rec;      // the version being installed and how often it failed
 static bool trial, ready;
-static char ready_ver[16];
+static char ready_ver[16], why[32]; // why: what went wrong last, for Settings
 static upd_t state = UPD_WAIT;
 static int checked_day = -1, attempts, from;
 static int64_t next_try, born; // born: when this start began; the clock may not begin at zero after a restart
@@ -53,25 +54,36 @@ void update_start(void)
     else if (rec.version[0]) ESP_LOGW(TAG, "%s didn't work, %d of %d tries used", rec.version, rec.tries, TRIES);
 }
 
+const char *update_why(void) { return why; }
+
+static esp_err_t on_header(esp_http_client_event_t *e) // keeps the whole redirect address: esp_http_client_get_url drops everything after the "?"
+{
+    if (e->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(e->header_key, "Location")) snprintf(e->user_data, URL_MAX, "%s", strlen(e->header_value) < URL_MAX ? e->header_value : "");
+    return ESP_OK;
+}
 static esp_http_client_handle_t open_url(const char *first) // follows GitHub's redirects, with a fresh client each time: a reused one miscounts the next body
 {
-    char *url = malloc(3072);
+    char *url = malloc(URL_MAX), *to = malloc(URL_MAX);
     esp_http_client_handle_t h = NULL;
-    if (url) snprintf(url, 3072, "%s", first);
-    for (int i = 0; url && i < 6; i++) {
+    strcpy(why, "no connection");
+    if (url) snprintf(url, URL_MAX, "%s", first);
+    for (int i = 0; url && to && i < 6; i++) {
+        to[0] = 0;
         esp_http_client_config_t c = {.url = url, .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 20000, .buffer_size = 4096, .buffer_size_tx = 4096,
-                                      .user_agent = "tempest-display/" PROJECT_VERSION};
+                                      .user_agent = "tempest-display/" PROJECT_VERSION, .event_handler = on_header, .user_data = to};
         h = esp_http_client_init(&c);
         if (!h || esp_http_client_open(h, 0) != ESP_OK || esp_http_client_fetch_headers(h) < 0) break;
         int s = esp_http_client_get_status_code(h);
-        if (s == 200) { free(url); return h; }
-        if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) { ESP_LOGI(TAG, "HTTP %d", s); break; }
-        if (esp_http_client_set_redirection(h) != ESP_OK || esp_http_client_get_url(h, url, 3072) != ESP_OK) break;
+        if (s == 200) { why[0] = 0; free(url); free(to); return h; }
+        if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) { snprintf(why, sizeof why, "GitHub error %d", s); ESP_LOGW(TAG, "HTTP %d", s); break; }
+        if (strncmp(to, "http", 4)) { strcpy(why, "bad address from GitHub"); break; }
+        strcpy(url, to);
         esp_http_client_cleanup(h);
         h = NULL;
     }
     if (h) esp_http_client_cleanup(h);
     free(url);
+    free(to);
     return NULL;
 }
 static bool signed_by(const char *pem, const uint8_t *hash, const uint8_t *sig, size_t n)
@@ -92,9 +104,9 @@ static upd_t look(manifest_t *m, char *text, size_t cap) // UPD_READY: m describ
     esp_http_client_cleanup(h);
     uint8_t hash[32], sig[96];
     size_t sn = 0;
-    if (!manifest_parse(text, m)) { ESP_LOGE(TAG, "Unreadable release file"); return UPD_ERROR; }
+    if (!manifest_parse(text, m)) { strcpy(why, "unreadable release"); ESP_LOGE(TAG, "Unreadable release file"); return UPD_ERROR; }
     if (mbedtls_base64_decode(sig, sizeof sig, &sn, (const uint8_t *)m->sig, m->sig_len) || mbedtls_sha256((const uint8_t *)text, m->line, hash, 0)
-        || !(signed_by(key_main, hash, sig, sn) || signed_by(key_spare, hash, sig, sn))) { ESP_LOGE(TAG, "Release %s refused: bad signature", m->version); return UPD_ERROR; }
+        || !(signed_by(key_main, hash, sig, sn) || signed_by(key_spare, hash, sig, sn))) { strcpy(why, "bad signature"); ESP_LOGE(TAG, "Release %s refused: bad signature", m->version); return UPD_ERROR; }
     if (version_cmp(m->version, PROJECT_VERSION) <= 0) { ESP_LOGI(TAG, "Up to date"); return UPD_OK; }
     if (!strcmp(m->version, rec.version) && rec.tries >= TRIES) { ESP_LOGW(TAG, "Skipping %s: it failed %d times", m->version, rec.tries); return UPD_GAVE_UP; }
     return UPD_READY;
@@ -130,7 +142,11 @@ static bool download(const manifest_t *m)
     free(b);
     if (h) esp_http_client_cleanup(h);
     esp_app_desc_t d;
+    if (h && !ok) {
+        if (n < m->size) snprintf(why, sizeof why, "download stopped at %d%%", (int)(n * 100ULL / m->size)); else strcpy(why, "damaged download");
+    }
     ok = ok && esp_ota_get_partition_description(slot, &d) == ESP_OK && !strcmp(d.version, m->version); // the firmware agrees about its version
+    if (h && !ok && !why[0]) strcpy(why, "wrong version in the file");
     ESP_LOGI(TAG, "Download of %s: %lu of %lu bytes, %s, %d s", m->version, (unsigned long)n, (unsigned long)m->size, ok ? "ok" : "failed", (int)((up_ms() - t0) / 1000));
     return ok;
 }
@@ -154,7 +170,12 @@ upd_t update_tick(const update_in_t *in)
     if (!in->enabled) return UPD_OFF;
     if (in->local_min < 0) return state;
 
+#ifdef UPDATE_LOOK_NOW // test builds: look right away and every 2 minutes until there's an update, then restart at 2:00 as usual
+    bool window = !ready;
+    checked_day = -1;
+#else
     bool window = in->local_min >= from && in->local_min < UPDATE_INSTALL;
+#endif
     if (window && in->online && up_ms() >= next_try && checked_day != in->local_day) {
         char *text = malloc(1024);
         manifest_t m;
@@ -166,6 +187,9 @@ upd_t update_tick(const update_in_t *in)
         free(text);
         if (r == UPD_ERROR && ++attempts < 3) next_try = up_ms() + RETRY_MS;
         else { checked_day = in->local_day; attempts = 0; }
+#ifdef UPDATE_LOOK_NOW
+        next_try = up_ms() + 120000;
+#endif
         if (r != UPD_ERROR || !ready) state = r;
     }
     if (ready && in->online && in->quiet && in->local_min >= UPDATE_INSTALL && in->local_min < UPDATE_INSTALL + 10) {
@@ -174,6 +198,7 @@ upd_t update_tick(const update_in_t *in)
         store_upd(&rec);
         ready = false;
         if (esp_ota_set_boot_partition(slot) == ESP_OK) { ESP_LOGI(TAG, "Restarting into %s", rec.version); vTaskDelay(pdMS_TO_TICKS(200)); esp_restart(); }
+        strcpy(why, "couldn't switch version");
         state = UPD_ERROR;
     }
     return state;

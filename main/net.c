@@ -478,7 +478,7 @@ static void net_task(void *a)
             WITH_LOCK(live = model_live_age(time(NULL)); u.local_min = model_local_min(time(NULL), &u.local_day));
             u.healthy = s == UP && polls > 20 && (st.fc == FC_OK || (live >= 0 && live < 180));
             upd_t r = update_tick(&u);
-            WITH_LOCK(st.upd = r);
+            WITH_LOCK(st.upd = r; snprintf(st.upd_why, sizeof st.upd_why, "%s", update_why()));
             next_upd = up_ms() + 5000;
         }
         WITH_LOCK(dirty |= model_saved(&keep));

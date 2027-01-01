@@ -16,6 +16,7 @@ typedef struct {
     int rssi, hub_age, fc_age; // dBm; seconds, -1 never
     char ssid[33], ap_name[24], ap_pass[12], problem[48];
     upd_t upd;
+    char upd_why[32]; // for UPD_ERROR
     join_t join;              // a network chosen on the panel
     bool scanning, choose;    // choose: ask which station to show
     int naps, nstations;

@@ -80,6 +80,8 @@ The signing key is the secret `UPDATE_SIGNING_KEY` in the `release` environment,
 
 `IDF_PATH=... tests/run.sh` checks the weather logic and form handling, taps through every screen, and writes pictures of them to `tests/out`.
 
+`tests/live.sh` runs the update code in an emulator and downloads the latest real release from GitHub. To try an update on a display by day, build an older version number with `UPDATE_LOOK_NOW=1` set: it looks right away and restarts at 2 a.m. as usual.
+
 ## Code
 
 | File | Job |
